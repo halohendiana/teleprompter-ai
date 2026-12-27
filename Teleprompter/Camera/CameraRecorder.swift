@@ -27,6 +27,7 @@ final class CameraRecorder: NSObject, ObservableObject {
     private var videoWriter: AVAssetWriterInput?
     private var audioWriter: AVAssetWriterInput?
     private var wantsRecording = false
+    private var recordsPortrait: Bool?
 
     func start() {
         AVCaptureDevice.requestAccess(for: .video) { granted in
@@ -67,6 +68,9 @@ final class CameraRecorder: NSObject, ObservableObject {
                let angle = self.rotation?.videoRotationAngleForHorizonLevelCapture,
                connection.isVideoRotationAngleSupported(angle) {
                 connection.videoRotationAngle = angle
+                self.recordsPortrait = Int(angle) % 180 == 90
+            } else {
+                self.recordsPortrait = nil
             }
             self.wantsRecording = true
         }
@@ -111,6 +115,8 @@ final class CameraRecorder: NSObject, ObservableObject {
 
     private func beginWriting(with first: CMSampleBuffer) {
         guard let image = CMSampleBufferGetImageBuffer(first) else { return }
+        // Frame yang masih memakai arah sebelumnya dilewati, supaya ukuran video tidak salah.
+        if let recordsPortrait, recordsPortrait != (CVPixelBufferGetHeight(image) > CVPixelBufferGetWidth(image)) { return }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("Teleprompter-\(UUID().uuidString).mov")
         do {
             let writer = try AVAssetWriter(outputURL: url, fileType: .mov)

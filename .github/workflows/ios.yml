@@ -38,14 +38,6 @@ jobs:
       - name: Ambil tangkapan layar
         if: always() && matrix.target == 'TeleprompterUITests'
         run: xcrun xcresulttool export attachments --path Hasil.xcresult --output-path tangkapan
-      - name: Tulis tangkapan layar kecil ke log
-        if: always() && matrix.target == 'TeleprompterUITests'
-        run: |
-          for f in tangkapan/*.png; do
-            sips -Z 900 -s format jpeg -s formatOptions 55 "$f" --out kecil.jpg > /dev/null
-            echo "GAMBAR $(basename "$f") $(base64 -i kecil.jpg | tr -d '\n')"
-          done
-          python3 -c "import json; [print('NAMA', a['exportedFileName'], a['suggestedHumanReadableName']) for t in json.load(open('tangkapan/manifest.json')) for a in t['attachments']]"
       - uses: actions/upload-artifact@v4
         if: always() && matrix.target == 'TeleprompterUITests'
         with:

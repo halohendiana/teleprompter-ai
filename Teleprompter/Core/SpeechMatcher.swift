@@ -5,7 +5,9 @@ import Foundation
 /// Beberapa kata terakhir disejajarkan dengan naskah (local alignment), sehingga kata yang
 /// salah dengar, terlewat, atau ditambahkan pembaca tidak membuat posisi meloncat.
 struct SpeechMatcher {
-    private let script: [String]
+    /// Naskah sebagai nomor kata di `vocabulary`, supaya tiap kata unik cukup dibandingkan sekali.
+    private let script: [Int]
+    private let vocabulary: [[Character]]
     /// Indeks kata berikutnya yang harus diucapkan.
     private(set) var position = 0
 
@@ -14,7 +16,15 @@ struct SpeechMatcher {
     private static let lookAhead = 30
 
     init(script: [String]) {
-        self.script = script
+        var numbers: [String: Int] = [:]
+        var vocabulary: [[Character]] = []
+        self.script = script.map { word in
+            if let known = numbers[word] { return known }
+            numbers[word] = vocabulary.count
+            vocabulary.append(Array(word))
+            return vocabulary.count - 1
+        }
+        self.vocabulary = vocabulary
     }
 
     mutating func seek(to index: Int) {
@@ -28,10 +38,16 @@ struct SpeechMatcher {
         let tail = Array(spoken.suffix(Self.tailLength))
         guard !tail.isEmpty, !script.isEmpty else { return false }
 
+        // similarities[i][n]: kemiripan kata terdengar ke-i dengan kata nomor n.
+        let similarities = tail.enumerated().map { index, heard in
+            let heard = Array(heard)
+            return vocabulary.map { Self.similarity(heard: heard, expected: $0, mayBePartial: index == tail.count - 1) }
+        }
+
         let nearby = max(0, position - Self.lookBehind)..<min(script.count, position + Self.lookAhead)
-        let found = bestEnd(of: tail, in: nearby, minimumMatches: nil)
+        let found = bestEnd(of: similarities, in: nearby, minimumMatches: nil)
             // Pembaca mungkin melompati paragraf: cari di seluruh naskah, dengan bukti lebih kuat.
-            ?? bestEnd(of: tail, in: script.indices, minimumMatches: 4)
+            ?? bestEnd(of: similarities, in: script.indices, minimumMatches: 4)
 
         guard let found, found != position else { return false }
         position = found
@@ -46,23 +62,23 @@ struct SpeechMatcher {
         var endsOnMatch = false
     }
 
-    private func bestEnd(of tail: [String], in window: Range<Int>, minimumMatches: Int?) -> Int? {
+    private func bestEnd(of tail: [[Double]], in window: Range<Int>, minimumMatches: Int?) -> Int? {
         guard !window.isEmpty else { return nil }
         var previous = [Cell](repeating: Cell(), count: window.count + 1)
         var best: (score: Double, position: Int)?
 
-        for (row, heard) in tail.enumerated() {
+        for (row, similarities) in tail.enumerated() {
             var current = [Cell](repeating: Cell(), count: window.count + 1)
             let isLastWord = row == tail.count - 1
             for column in 1...window.count {
                 let expected = script[window.lowerBound + column - 1]
-                let similarity = Self.similarity(heard: heard, expected: expected, mayBePartial: isLastWord)
+                let similarity = similarities[expected]
 
                 var cell = Cell()
                 let diagonal = previous[column - 1]
                 if similarity > 0 {
                     cell = Cell(score: diagonal.score + similarity, matches: diagonal.matches + 1,
-                                lastLength: expected.count, endsOnMatch: true)
+                                lastLength: vocabulary[expected].count, endsOnMatch: true)
                 } else if diagonal.score > 0.6 {
                     cell = Cell(score: diagonal.score - 0.6, matches: diagonal.matches, lastLength: diagonal.lastLength)
                 }
@@ -106,14 +122,14 @@ struct SpeechMatcher {
         }
     }
 
-    static func similarity(heard: String, expected: String, mayBePartial: Bool) -> Double {
+    private static func similarity(heard: [Character], expected: [Character], mayBePartial: Bool) -> Double {
         if heard == expected { return 1 }
         let shorter = min(heard.count, expected.count)
         let longer = max(heard.count, expected.count)
         guard shorter >= 4 else { return 0 }
-        if mayBePartial, expected.hasPrefix(heard) { return 0.7 }
+        if mayBePartial, expected.starts(with: heard) { return 0.7 }
         guard Double(shorter) / Double(longer) >= 0.7 else { return 0 }
-        let ratio = 1 - Double(editDistance(Array(heard), Array(expected))) / Double(longer)
+        let ratio = 1 - Double(editDistance(heard, expected)) / Double(longer)
         return ratio >= 0.7 ? ratio : 0
     }
 
