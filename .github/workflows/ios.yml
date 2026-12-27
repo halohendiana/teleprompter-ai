@@ -11,7 +11,11 @@ concurrency:
 jobs:
   test:
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [TeleprompterTests, TeleprompterUITests]
     steps:
       - uses: actions/checkout@v4
       - name: Pilih simulator
@@ -28,14 +32,14 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild test -project Teleprompter.xcodeproj -scheme Teleprompter \
-            -destination "id=$SIMULATOR" -parallel-testing-enabled NO \
+            -destination "id=$SIMULATOR" -parallel-testing-enabled NO -only-testing:${{ matrix.target }} \
             -resultBundlePath Hasil.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 \
-            | grep -E "error:|warning: .*swift|Test Case|failed|SUCCEEDED|FAILED|\*\*" 
+            | grep -E "error:|warning: .*swift|Test Case|failed|SUCCEEDED|FAILED|\*\*"
       - name: Ambil tangkapan layar
-        if: always()
+        if: always() && matrix.target == 'TeleprompterUITests'
         run: xcrun xcresulttool export attachments --path Hasil.xcresult --output-path tangkapan
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && matrix.target == 'TeleprompterUITests'
         with:
           name: tangkapan
           path: tangkapan
